@@ -1,0 +1,76 @@
+from dataclasses import dataclass
+import pandas as pd
+from sklearn.cluster import KMeans
+from sklearn.preprocessing import StandardScaler
+
+SEGMENT_FEATURE_COLS = [
+    "tenure_months",
+    "monthly_recharge_inr",
+    "hours_watched_per_week",
+    "hd_hours_per_week",
+    "sports_hours_per_week",
+    "add_on_count",
+]
+
+
+@dataclass
+class SegmentResult:
+    df: pd.DataFrame
+    profile_summary: pd.DataFrame
+
+
+def assign_subscriber_segments(
+    features_df: pd.DataFrame,
+    n_clusters: int = 4,
+    random_state: int = 42,
+) -> SegmentResult:
+    df = features_df.copy()
+
+    matrix = df[SEGMENT_FEATURE_COLS].copy()
+    for col in SEGMENT_FEATURE_COLS:
+        matrix[col] = pd.to_numeric(matrix[col], errors="coerce")
+        matrix[col] = matrix[col].fillna(matrix[col].median())
+
+    scaler = StandardScaler()
+    scaled = scaler.fit_transform(matrix)
+
+    model = KMeans(n_clusters=n_clusters, n_init=20, random_state=random_state)
+    raw_clusters = model.fit_predict(scaled)
+    df["cluster_id"] = raw_clusters
+
+    # Rank clusters by composite engagement + spend so labels stay stable across runs
+    cluster_rank = (
+        df.groupby("cluster_id")
+        .agg(
+            avg_hours=("hours_watched_per_week", "mean"),
+            avg_spend=("monthly_recharge_inr", "mean"),
+            avg_tenure=("tenure_months", "mean"),
+            count=("subscriber_id", "count"),
+        )
+        .sort_values(by=["avg_hours", "avg_spend"], ascending=[False, False])
+    )
+
+    label_order = [
+        "Binge Power Users",
+        "Steady Family Core",
+        "Budget & Cash Sensitive",
+        "New & Onboarding",
+    ]
+    cluster_to_label = {
+        int(cid): label_order[idx % len(label_order)]
+        for idx, cid in enumerate(cluster_rank.index)
+    }
+    df["segment_name"] = df["cluster_id"].map(cluster_to_label)
+
+    profile_summary = (
+        df.groupby("segment_name", as_index=False)
+        .agg(
+            subscribers=("subscriber_id", "count"),
+            avg_tenure_months=("tenure_months", "mean"),
+            avg_monthly_inr=("monthly_recharge_inr", "mean"),
+            avg_weekly_hours=("hours_watched_per_week", "mean"),
+            avg_addons=("add_on_count", "mean"),
+        )
+        .round(2)
+    )
+    return SegmentResult(df=df, profile_summary=profile_summary)
