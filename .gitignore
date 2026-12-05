@@ -1,0 +1,24 @@
+# Python cache & virtual environments
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+
+# Environment variables & secrets
+.env
+
+# Local databases & temporary data
+*.db
+*.sqlite
+*.sqlite3
+*.duckdb
+data/interim/*
+data/processed/*
+!data/interim/.gitkeep
+!data/processed/.gitkeep
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
